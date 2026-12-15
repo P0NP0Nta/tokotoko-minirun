@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>とことこ！ミニキャララン</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      background-color: #f7ebe8;
+      font-family: 'Helvetica Neue', Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+      color: #5d4037;
+    }
+
+    #game-container {
+      position: relative;
+      width: 100%;
+      max-width: 800px;
+      background: white;
+      border-radius: 20px;
+      box-shadow: 0 10px 30px rgba(93, 64, 55, 0.15);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    canvas {
+      display: block;
+      background: #e0f7fa;
+      cursor: pointer;
+      width: 100%;
+      max-width: 800px;
+      height: auto;
+    }
+
+    .instructions {
+      padding: 12px 20px;
+      font-size: 0.9rem;
+      color: #795548;
+      text-align: center;
+    }
+
+    .key {
+      background: #eee;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 0.8rem;
+      box-shadow: 0 2px 0 #ccc;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="game-container">
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    <div class="instructions">
+      画面をクリック / タップ または <span class="key">Space</span> キーでジャンプ！（空中でもう1回押すと<b>2段ジャンプ</b>）
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // ゲームの状態
+    let gameState = 'START'; // 'START', 'PLAYING', 'GAMEOVER'
+    let score = 0;
+    let highScore = localStorage.getItem('minirun_highscore') || 0;
+    let gameSpeed = 8;
+    let flyTimer = 120;
+    let frameCount = 0;
+
+    // プレイヤー（ミニキャラ）の設定
+    const player = {
+      x: 100,
+      y: 280,
+      width: 44,
+      height: 50,
+      vy: 0,
+      gravity: 0.65,
+      jumpPower: -13,
+      jumpCount: 0,
+      maxJumps: 2,
+      groundY: 280,
+      legFrame: 0,
+      reset() {
+        this.y = this.groundY;
+        this.vy = 0;
+        this.jumpCount = 0;
+        this.legFrame = 0;
+      },
+      jump() {
+        if (this.jumpCount < this.maxJumps) {
+          this.vy = this.jumpPower;
+          this.jumpCount++;
+        }
+      },
+      update() {
+        this.vy += this.gravity;
+        this.y += this.vy;
+
+        // 接地判定
+        if (this.y >= this.groundY) {
+          this.y = this.groundY;
+          this.vy = 0;
+          this.jumpCount = 0;
+        }
+
+        // 走りアニメーション用フレーム
+        if (this.y === this.groundY) {
+          this.legFrame += 0.2;
+        }
+      },
+      draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+
+        // 体（くまさん風のミニキャラ）
+        ctx.fillStyle = '#8d6e63';
+        // 耳
+        ctx.beginPath();
+        ctx.arc(8, 6, 8, 0, Math.PI * 2);
+        ctx.arc(36, 6, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffccbc';
+        ctx.beginPath();
+        ctx.arc(8, 6, 4, 0, Math.PI * 2);
+        ctx.arc(36, 6, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 頭〜胴体
+        ctx.fillStyle = '#8d6e63';
+        ctx.beginPath();
+        ctx.roundRect(4, 10, 36, 34, 12);
+        ctx.fill();
+
+        // 顔（口元）
+        ctx.fillStyle = '#fff3e0';
+        ctx.beginPath();
+        ctx.ellipse(22, 28, 10, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 目
+        ctx.fillStyle = '#3e2723';
+        if (gameState === 'GAMEOVER') {
+          // X目
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText('×', 11, 24);
+          ctx.fillText('×', 25, 24);
+        } else {
+          ctx.beginPath();
+          ctx.arc(14, 22, 3, 0, Math.PI * 2);
+          ctx.arc(30, 22, 3, 0, Math.PI * 2);
+          ctx.fill();
+          // 鼻
+          ctx.beginPath();
+          ctx.arc(22, 26, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 頬っぺた
+        ctx.fillStyle = '#ffab91';
+        ctx.beginPath();
+        ctx.arc(10, 26, 3, 0, Math.PI * 2);
+        ctx.arc(34, 26, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 足のアニメーション
+        ctx.fillStyle = '#5d4037';
+        if (this.y < this.groundY) {
+          // ジャンプ中
+          ctx.fillRect(10, 42, 8, 8);
+          ctx.fillRect(26, 38, 8, 8);
+        } else {
+          // 走り中
+          const legOffset = Math.sin(this.legFrame) * 6;
+          ctx.fillRect(10, 42 + legOffset, 8, 8);
+          ctx.fillRect(26, 42 - legOffset, 8, 8);
+        }
+
+        ctx.restore();
+      }
+    };
+
+    // 障害物管理
+    let obstacles = [];
+    class Obstacle {
+      constructor(kind) {
+        this.x = canvas.width + 50;
+        this.type = kind || (Math.random() < 0.6 ? 'stump' : 'rock');
+        const grow = Math.min(Math.floor(score / 100), 6);
+        this.phase = Math.random() * 6.28;
+        if (this.type === 'stump') {
+          this.width = 30 + grow * 2; this.height = 36 + grow * 3;
+          this.y = 330 - this.height;
+        } else if (this.type === 'rock') {
+          this.width = 40 + grow * 3; this.height = 28 + grow * 3;
+          this.y = 330 - this.height;
+        } else if (this.type === 'crow') {
+          this.width = 46; this.height = 26;
+          this.baseY = 330 - 118; this.y = this.baseY;
+        } else { // cicada
+          this.width = 30; this.height = 22;
+          this.baseY = 330 - 100; this.y = this.baseY;
+        }
+      }
+
+      get flying() { return this.type === 'crow' || this.type === 'cicada'; }
+
+      update() {
+        this.x -= gameSpeed * (this.flying ? 1.25 : 1);
+        if (this.type === 'crow') {
+          this.y = this.baseY + Math.sin(frameCount * 0.1 + this.phase) * 8;
+        } else if (this.type === 'cicada') {
+          this.y = this.baseY + Math.sin(frameCount * 0.17 + this.phase) * 26;
+        }
+      }
+
+      draw() {
+        if (this.type === 'stump') {
+          // 切り株
+          ctx.fillStyle = '#795548';
+          ctx.fillRect(this.x, this.y, this.width, this.height);
+          ctx.fillStyle = '#a1887f';
+          ctx.beginPath();
+          ctx.ellipse(this.x + this.width / 2, this.y, this.width / 2, 5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (this.type === 'crow') {
+          // カラス
+          const flap = Math.sin(frameCount * 0.23) * 10;
+          ctx.fillStyle = '#263238';
+          ctx.beginPath();
+          ctx.moveTo(this.x + 18, this.y + 12);
+          ctx.lineTo(this.x + 34, this.y - 8 - flap);
+          ctx.lineTo(this.x + 40, this.y + 14);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#37474f';
+          ctx.beginPath(); ctx.ellipse(this.x + 23, this.y + 14, 17, 10, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#263238';
+          ctx.beginPath(); ctx.arc(this.x + 8, this.y + 10, 8, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#f9a825';
+          ctx.beginPath();
+          ctx.moveTo(this.x + 2, this.y + 9); ctx.lineTo(this.x - 8, this.y + 13);
+          ctx.lineTo(this.x + 2, this.y + 15); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#ff5252';
+          ctx.beginPath(); ctx.arc(this.x + 7, this.y + 9, 2, 0, Math.PI * 2); ctx.fill();
+        } else if (this.type === 'cicada') {
+          // セミ
+          const flap = Math.sin(frameCount * 0.67) * 6;
+          ctx.fillStyle = 'rgba(207,232,239,0.85)';
+          ctx.beginPath(); ctx.ellipse(this.x + 11, this.y + 1 - flap, 9, 7, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(this.x + 21, this.y + 1 + flap, 9, 7, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#6d4c41';
+          ctx.beginPath(); ctx.ellipse(this.x + 16, this.y + 13, 8, 9, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#263238';
+          ctx.beginPath(); ctx.arc(this.x + 9, this.y + 5, 3.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(this.x + 23, this.y + 5, 3.5, 0, Math.PI * 2); ctx.fill();
+        } else {
+          // 岩
+          ctx.fillStyle = '#78909c';
+          ctx.beginPath();
+          ctx.moveTo(this.x, this.y + this.height);
+          ctx.lineTo(this.x + 8, this.y);
+          ctx.lineTo(this.x + this.width - 6, this.y + 4);
+          ctx.lineTo(this.x + this.width, this.y + this.height);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    // 背景（雲・山・地面）
+    let bgOffset = 0;
+    function drawBackground() {
+      // 空
+      ctx.fillStyle = '#e0f7fa';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 雲
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.beginPath();
+      ctx.arc((200 - bgOffset * 0.2) % (canvas.width + 200) - 100, 80, 30, 0, Math.PI * 2);
+      ctx.arc((230 - bgOffset * 0.2) % (canvas.width + 200) - 100, 70, 40, 0, Math.PI * 2);
+      ctx.arc((270 - bgOffset * 0.2) % (canvas.width + 200) - 100, 80, 30, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc((600 - bgOffset * 0.15) % (canvas.width + 200) - 100, 120, 25, 0, Math.PI * 2);
+      ctx.arc((630 - bgOffset * 0.15) % (canvas.width + 200) - 100, 110, 35, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 遠くの山
+      ctx.fillStyle = '#b2dfdb';
+      ctx.beginPath();
+      ctx.moveTo(0, 330);
+      ctx.lineTo(150, 200);
+      ctx.lineTo(350, 330);
+      ctx.lineTo(500, 220);
+      ctx.lineTo(700, 330);
+      ctx.lineTo(800, 330);
+      ctx.fill();
+
+      // 地面
+      ctx.fillStyle = '#81c784';
+      ctx.fillRect(0, 330, canvas.width, 70);
+      ctx.fillStyle = '#66bb6a';
+      ctx.fillRect(0, 330, canvas.width, 8);
+
+      // 草原の模様の流れ
+      ctx.strokeStyle = '#a5d6a7';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let i = 0; i < canvas.width + 40; i += 40) {
+        let x = (i - (bgOffset % 40));
+        ctx.moveTo(x, 345);
+        ctx.lineTo(x - 10, 355);
+      }
+      ctx.stroke();
+    }
+
+    // 衝突判定
+    function checkCollision(p, o) {
+      // 判定を少し甘め（小さめ）にして快適度をアップ
+      const padding = 6;
+      return (
+        p.x + padding < o.x + o.width &&
+        p.x + p.width - padding > o.x &&
+        p.y + padding < o.y + o.height &&
+        p.y + p.height - padding > o.y
+      );
+    }
+
+    // ゲームリセット
+    function resetGame() {
+      score = 0;
+      gameSpeed = 8;
+      flyTimer = 120;
+      obstacles = [];
+      player.reset();
+      gameState = 'PLAYING';
+    }
+
+    // メインループ
+    function gameLoop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      bgOffset += gameSpeed;
+      drawBackground();
+
+      if (gameState === 'PLAYING') {
+        frameCount++;
+        score += 0.1;
+
+        // 距離が伸びるごとにスピードアップ（100mごとにレベルアップ）
+        const level = Math.floor(score / 100) + 1;
+        gameSpeed = Math.min(8 + (level - 1) * 0.9, 16);
+
+        // 100mを超えたら飛行系エネミー（カラス／セミ）
+        if (score >= 100) {
+          flyTimer--;
+          if (flyTimer <= 0) {
+            obstacles.push(new Obstacle(Math.random() < 0.55 ? 'crow' : 'cicada'));
+            flyTimer = Math.max(70, 160 - (level - 2) * 18) * (0.85 + Math.random() * 0.4);
+          }
+        }
+
+        // 障害物の生成（間隔をランダム化）
+        if (frameCount % Math.max(34, Math.floor(95 - gameSpeed * 3.2)) === 0) {
+          obstacles.push(new Obstacle());
+          // 200mから2連続がよく出る。500mから3連続も
+          if (score >= 200 && Math.random() < 0.55) {
+            const second = new Obstacle(); second.x += 90; obstacles.push(second);
+            if (score >= 500 && Math.random() < 0.4) {
+              const third = new Obstacle(); third.x += 180; obstacles.push(third);
+            }
+          }
+        }
+
+        // プレイヤー更新
+        player.update();
+
+        // 障害物更新＆描画
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+          obstacles[i].update();
+          obstacles[i].draw();
+
+          // 衝突チェック
+          if (checkCollision(player, obstacles[i])) {
+            gameState = 'GAMEOVER';
+            if (score > highScore) {
+              highScore = Math.floor(score);
+              localStorage.setItem('minirun_highscore', highScore);
+            }
+          }
+
+          // 画面外に出たら削除
+          if (obstacles[i].x < -50) {
+            obstacles.splice(i, 1);
+          }
+        }
+      }
+
+      player.draw();
+
+      // UI・スコア表示
+      ctx.fillStyle = '#5d4037';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(`スコア: ${Math.floor(score)}m　レベル: ${Math.floor(score / 100) + 1}`, 20, 35);
+      ctx.font = '14px sans-serif';
+      ctx.fillText(`ハイスコア: ${Math.floor(highScore)}m`, 20, 60);
+
+      // スタート画面のテキスト
+      if (gameState === 'START') {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 36px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('とことこ！ミニキャララン', canvas.width / 2, 180);
+
+        ctx.font = 'bold 20px sans-serif';
+        ctx.fillText('クリック または スペースキー でスタート', canvas.width / 2, 230);
+        ctx.textAlign = 'left';
+      }
+
+      // ゲームオーバー画面のテキスト
+      if (gameState === 'GAMEOVER') {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 40px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('GAME OVER', canvas.width / 2, 160);
+
+        ctx.font = 'bold 22px sans-serif';
+        ctx.fillText(`記録: ${Math.floor(score)}m`, canvas.width / 2, 210);
+
+        ctx.font = 'bold 18px sans-serif';
+        ctx.fillText('クリック または スペースキー でリトライ', canvas.width / 2, 260);
+        ctx.textAlign = 'left';
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // 入力イベント
+    function handleAction() {
+      if (gameState === 'START') {
+        resetGame();
+      } else if (gameState === 'PLAYING') {
+        player.jump();
+      } else if (gameState === 'GAMEOVER') {
+        resetGame();
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleAction();
+      }
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      handleAction();
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      handleAction();
+    }, { passive: false });
+
+    // ゲーム開始
+    gameLoop();
+  </script>
+</body>
+</html>
